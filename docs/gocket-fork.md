@@ -115,12 +115,13 @@ git merge --no-commit --no-ff upstream/main
 # 4) 版本行：app/pubspec.yaml 与 4 个 guide（见下）
 # 5) 文案
 py app/tool/l10n_merge.py        # 需要 FLUTTER=<flutter bin>/flutter.bat
-# 6) 依赖
-#    app/pubspec.lock 里 https://pub.dev → https://pub.flutter-io.cn，并把
-#    PUB_HOSTED_URL/FLUTTER_STORAGE_BASE_URL 指向镜像，然后：
-(cd app && flutter pub get)
-#    这里**不要**加 --enforce-lockfile：lock 里的 host 换成镜像后它会认为 source 变了，
-#    直接报 `Would change 168 dependencies` 退出（1.5.0 合并时踩过）。交付后还原 lock。
+# 6) 依赖：lock 里的 host 保持 https://pub.dev 原样，**不要**设 PUB_HOSTED_URL 指向镜像
+#    也不要手动把 lock 里的 URL 换成镜像：host 一变 pub 就会把整份 lock 当无效重新解析，
+#    于是 material_ui 从 1.9.0 升到 1.11.1，而 1.11.1 与 Flutter 3.47.7 不兼容
+#    （tabs.dart: no named parameter 'horizontalDragGestureRecognizer'，构建直接挂）。
+#    正确做法：走本地代理直连 pub.dev，让 --enforce-lockfile 生效
+set HTTPS_PROXY=http://127.0.0.1:7897
+(cd app && flutter pub get --enforce-lockfile)
 # 7) 验证
 (cd app && flutter analyze --no-pub)
 (cd app && flutter test --no-pub test/remote test/phone/android_shell)
@@ -143,8 +144,8 @@ git checkout -- app/pubspec.lock
 ```
 set JAVA_HOME=D:\android-build\jdk-tmp\jdk17.0.20_10
 set ANDROID_HOME=D:\android-build\sdk
-set FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn
-set PUB_HOSTED_URL=https://pub.flutter-io.cn
+set HTTPS_PROXY=http://127.0.0.1:7897
+set HTTP_PROXY=http://127.0.0.1:7897
 call D:\android-build\flutter-dl\flutter\bin\flutter.bat pub get --enforce-lockfile
 call ... flutter.bat build apk --release --flavor arm64 --target-platform android-arm64 ^
      --build-name <ver> --build-number <code> --dart-define=DSH_APP_VERSION=<ver>+<code> ^
