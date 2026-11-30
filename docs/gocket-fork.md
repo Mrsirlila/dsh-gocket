@@ -15,7 +15,9 @@
 
 ### 版本号规则
 
-上游发 `vX.Y.Z` 时，我们发 **`X.Y.(Z+1)`**（例如上游 1.4.1 → 我们 1.4.2）。
+上游发 `vX.Y.Z` 时，我们发 **`X.Y.(Z+1)`**（例如上游 1.4.1 → 我们 1.4.2；上游 1.5.0 → 我们 1.5.1）。
+
+当前基线：上游 `v1.5.0`（tag `f1e83213f`）已并入，gocket 版本 `1.5.1`。
 
 原因不是好看：`AppVersion` 按 semver 比较，`1.4.1-gocket.1` 这种预发布**永远小于** `1.4.1`。
 只要本地版本低于官方版，`UpdateChecker` 就会继续问官方下载源并提示客户装官方包，而官方包签名不同、装不上。所以 gocket 标识只放在 Release 标题与 About 署名里，不进版本名。
@@ -114,8 +116,11 @@ git merge --no-commit --no-ff upstream/main
 # 5) 文案
 py app/tool/l10n_merge.py        # 需要 FLUTTER=<flutter bin>/flutter.bat
 # 6) 依赖
-#    app/pubspec.lock 里 https://pub.dev → https://pub.flutter-io.cn 后：
-(cd app && flutter pub get --enforce-lockfile)
+#    app/pubspec.lock 里 https://pub.dev → https://pub.flutter-io.cn，并把
+#    PUB_HOSTED_URL/FLUTTER_STORAGE_BASE_URL 指向镜像，然后：
+(cd app && flutter pub get)
+#    这里**不要**加 --enforce-lockfile：lock 里的 host 换成镜像后它会认为 source 变了，
+#    直接报 `Would change 168 dependencies` 退出（1.5.0 合并时踩过）。交付后还原 lock。
 # 7) 验证
 (cd app && flutter analyze --no-pub)
 (cd app && flutter test --no-pub test/remote test/phone/android_shell)
@@ -183,5 +188,6 @@ gh workflow run build-apk.yml -f runtime=build -f publish=release
 - `test/phone/**` 的 golden：本机渲染与仓库 goldens 有约 1.36% 的基线差异，`git stash` 掉改动后同样失败 ⇒ 本地失败不代表改坏了，**不要** `--update-goldens` 把本机差异提交进去
 - `test/remote/remote_bootstrap_test.dart`：需要 `sh`，Windows 上必挂
 - `test/remote/relay_credit_test.dart`：合并卡布局与上游断言不一致（1.3.1 起就有）
+- `test/remote/relay_logout_owner_test.dart`：`normal confirmed logout …` 与 `serial logout then same-server UI login …` 两条，在合并前的 `b5bba899b` 上同样失败（1.5.0 合并时对照过）
 - `test/phone/phone_self_check_test.dart` 的一条：Windows 路径分隔符 `/` 与 `\` 的差异
 
