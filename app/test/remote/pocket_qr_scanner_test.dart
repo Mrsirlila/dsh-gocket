@@ -104,7 +104,7 @@ void main() {
     await tester.pumpWidget(testApp(const PocketQrScannerPage()));
     await tester.pump();
     await tester.pump();
-    expect(find.textContaining('二维码识别器不可用'), findsWidgets);
+    expect(find.textContaining('扫码器不可用'), findsWidgets);
     expect(find.byType(MobileScanner), findsNothing);
     expect(scanner.starts, 0);
     await tester.pumpWidget(const SizedBox());
