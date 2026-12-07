@@ -28,7 +28,10 @@ final modelCatalogProvider = FutureProvider<ModelCatalog?>((ref) async {
     final refresh = switch (event) {
       CredentialUpdatedEvent() || HostReadyEvent() => true,
       SettingsUpdatedEvent(:final namespace) => namespace == piAiSettingsNs || namespace == defaultModelSettingsNs,
-      UnknownHostEvent(:final event) => event == 'llm/adapters-updated',
+      // 0.2.3 announces the same changes under these names (the model selector's
+      // own client listens for the same set), and still speaks the older two.
+      UnknownHostEvent(:final event) =>
+        event == 'llm/adapters-updated' || event == 'llm/models-updated' || event == 'credentials/record-updated',
       _ => false,
     };
     if (refresh && ref.mounted) ref.invalidateSelf();

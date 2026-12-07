@@ -269,6 +269,11 @@ class DshClient {
   /// No write, stream or discovery request is redirected to a worker.
   final bool backgroundLists;
 
+  /// The catalog endpoint this Host actually serves. 0.2.2 answers
+  /// `session/modelCatalog`; 0.2.3 moved it to `models/catalog` and 404s the
+  /// old name. The first successful read fixes the choice for this connection.
+  BackgroundListKind _modelCatalogKind = BackgroundListKind.models;
+
   /// Internal dispatch shared by extension APIs. A null future means use the
   /// original carrier; a future containing null is a valid absent DTO.
   Future<Object?>? tryBackgroundListRead(BackgroundListKind kind, {List<String> credentialRefs = const []}) {
@@ -741,12 +746,34 @@ class DshClient {
   // ---------------------------------------------------------------------------
   // Models, permissions and provider keys
 
-  /// `session/modelCatalog`: providers, models, reasoning efforts, default.
+  /// `session/modelCatalog` (0.2.2) or `models/catalog` (0.2.3 moved the
+  /// catalog off the session controller): providers, models, reasoning efforts,
+  /// default. A Host that 404s the older name is remembered, so later reads do
+  /// not pay for the probe again.
   Future<ModelCatalog> listModels() async {
-    final read = tryBackgroundListRead(BackgroundListKind.models);
-    if (read != null) return (await read) as ModelCatalog;
-    return ModelCatalog.fromJson(await rpc.call('session/modelCatalog'));
+    final kind = _modelCatalogKind;
+    final read = tryBackgroundListRead(kind);
+    try {
+      if (read != null) return (await read) as ModelCatalog;
+      return ModelCatalog.fromJson(await rpc.call(kind.endpoint));
+    } on DshException catch (error) {
+      if (kind != BackgroundListKind.models || !_catalogEndpointMoved(error)) rethrow;
+      _modelCatalogKind = BackgroundListKind.modelsCatalog;
+      final fallback = tryBackgroundListRead(BackgroundListKind.modelsCatalog);
+      if (fallback != null) return (await fallback) as ModelCatalog;
+      return ModelCatalog.fromJson(await rpc.call(BackgroundListKind.modelsCatalog.endpoint));
+    }
   }
+
+  /// Whether [error] says this Host does not serve the old catalog endpoint at
+  /// all: an HTTP 404 on a local or proxied Host, or a tunnel gateway's refusal.
+  /// A business failure (unavailable provider, invalid arguments) is not one.
+  static bool _catalogEndpointMoved(DshException error) => switch (error) {
+    DshHttpException(:final statusCode) => statusCode == 404,
+    DshRemoteException(:final code) =>
+      code == 'METHOD_NOT_ALLOWED' || code == 'gateway/endpoint-not-found' || code == 'gateway/method-not-allowed',
+    _ => false,
+  };
 
   /// Switch this session's model, retaining the selection-only API.
   Future<ModelSelection> setModel(

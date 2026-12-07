@@ -25,6 +25,10 @@ import 'rpc_envelope.dart';
 enum BackgroundListKind {
   sessions('session/list'),
   models('session/modelCatalog'),
+
+  /// 0.2.3 moved the catalog off the session controller; older Hosts 404 it.
+  /// [SessionApi.listModels] falls back here only when the old name is gone.
+  modelsCatalog('models/catalog'),
   providers('llm/listProviders'),
   configurableProviders('llm/listConfigurableProviders'),
   providerSettings('settings/describe'),
@@ -514,7 +518,7 @@ Object? _readListValue(BackgroundListKind kind, Object? value) {
       final items = asListOrEmpty(map['items']);
       rows(items.length);
       return items.map(SessionSummary.fromJson).toList(growable: false);
-    case BackgroundListKind.models:
+    case BackgroundListKind.models || BackgroundListKind.modelsCatalog:
       final groups = asListOrEmpty(map['groups']);
       rows(groups.length);
       var count = 0;

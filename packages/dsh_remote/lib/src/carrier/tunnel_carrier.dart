@@ -70,6 +70,8 @@ const Set<String> harnessRemoteAllowlist = {
   'session/fork',
   'session/list',
   'session/modelCatalog',
+  // 0.2.3 moved the catalog off the session controller.
+  'models/catalog',
   'session/page',
   'session/prompt',
   'remoteAccess/follow',
