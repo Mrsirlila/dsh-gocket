@@ -51,7 +51,7 @@ Pocket 让手机直连装了 `dsh-pocket` 插件的电脑，三条线路（局�
 | `app/lib/ui/remote/host_switcher.dart` | 主机切换 sheet 要列 Pocket 主机（`hostsProvider.select((s) => s.pocket)`，空判 `ssh.isEmpty && pocket.isEmpty && relayHosts.isEmpty`） |
 | `app/lib/ui/remote/remote_screen.dart` | 远程页**以 Pocket 为主**：第一张卡是 DSH Pocket（主机列表 + 添加行），DSH Remote 收进后面的「其他方式：DSH Remote」卡 |
 | `app/lib/ui/web/dsh_web_launcher.dart` | `HostKind.pocket` 返回 `NoDshWeb(appL10n.pocketWebUnavailable)`，同时保留上游 relay 的 `RelayDshWeb` 支持 |
-| `app/lib/state/island_gate.dart` | `HostKind.relay \|\| HostKind.pocket => false` |
+| `app/lib/ui/plugins/islands/island_gate.dart` | `HostKind.relay \|\| HostKind.pocket => false`（上游已把文件从 `state/` 移到 `ui/plugins/islands/`） |
 | `app/lib/ui/remote/host_status.dart` | pocket 用 `AppIcons.computer` 与 `tint: 3` |
 | `app/lib/state/notify_state.dart`、`read_list_identity.dart` | `HostRef.pocket(id)` / `ReadListIdentity.of(['pocket', host.id, epoch])` |
 | `app/lib/state/system_entry_host.dart`、`app/lib/ui/web/web_home.dart` | 指向已删除 Pocket 主机的快捷方式要报「gone」 |
