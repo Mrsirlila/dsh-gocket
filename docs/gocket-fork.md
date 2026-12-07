@@ -184,6 +184,13 @@ gh workflow run build-apk.yml -f runtime=build -f publish=release
 同一个版本名重发时：Release 的 body 保留（走 `gh release upload --clobber`），但三件套会被新包替换，`update.json` 的 `version` 会带上新的构建号（`1.4.5+11280435`）。客户端只在版本**名**变大时才提示更新，所以同版本重发不会骚扰已装的用户。CI 产出的包比本机构建的小约 4 MB（runtime 由 CI 从源码构建，本机用的是 `runtime/out/` 里已有的那份），两个包签名相同、可以互相覆盖安装。
 
 
+## 已知故障与排查笔记
+
+- **「选择模型」一直转圈、选不了模型（主机 DSH 0.2.3+）**：模型目录接口从
+  `session/modelCatalog` 迁到了 `models/catalog`（响应形状不变，`session/selectModel` 没搬），
+  1.7.2 起客户端会自动回退兼容。复现命令、实测证据、验收与踩坑见
+  `docs/maintenance/model-catalog-endpoint-migration.md`。
+
 ## 测试的已知噪声（不是回归）
 
 - `test/phone/**` 的 golden：本机渲染与仓库 goldens 有约 1.36% 的基线差异，`git stash` 掉改动后同样失败 ⇒ 本地失败不代表改坏了，**不要** `--update-goldens` 把本机差异提交进去
@@ -191,4 +198,3 @@ gh workflow run build-apk.yml -f runtime=build -f publish=release
 - `test/remote/relay_credit_test.dart`：合并卡布局与上游断言不一致（1.3.1 起就有）
 - `test/remote/relay_logout_owner_test.dart`：`normal confirmed logout …` 与 `serial logout then same-server UI login …` 两条，在合并前的 `b5bba899b` 上同样失败（1.5.0 合并时对照过）
 - `test/phone/phone_self_check_test.dart` 的一条：Windows 路径分隔符 `/` 与 `\` 的差异
-
