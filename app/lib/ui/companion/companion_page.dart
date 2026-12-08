@@ -416,7 +416,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
 
   String _rawEraseQuestion(L10n l10n, CompanionPendingRawErase erase) {
     final preview = erase.previewText.trim();
-    final quote = preview.runes.length > 18 ? '${String.fromCharCodes(preview.runes.take(18))}…' : preview;
+    final prefix = companionGraphemePrefix(preview, 18);
+    final quote = prefix.length < preview.length ? '$prefix…' : preview;
     return erase.rawMessageCount > 1
         ? l10n.companionRawEraseAskMany(quote, erase.rawMessageCount)
         : l10n.companionRawEraseAsk(quote);
@@ -447,6 +448,9 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// Which of the section's pages shows ([CompanionPage.sections]).
   _CompanionTab _tab = _CompanionTab.room;
 
+  /// Direction of the last section switch (`next.index.compareTo(prev.index)`).
+  int _tabDirection = 0;
+
   /// What she remembers, opened once for the section's pages.
   Future<CompanionMemoryOwner>? _sectionMemory;
 
@@ -462,7 +466,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       // Dictation belongs to the room's composer, which is hidden now.
       if (_voice.active) _voice.stop();
     }
-    setState(() => _tab = tab);
+    setState(() {
+      _tabDirection = tab.index.compareTo(_tab.index);
+      _tab = tab;
+    });
   }
 
   int _notesForegroundEpoch = 0;
@@ -1550,7 +1557,9 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _renamedTo(String name) {
     if (!mounted || !_stageReady) return;
     final l10n = context.l10n;
-    _remember('renamed', '对方刚给你起了新名字「$name」');
+    const renamed = '对方刚给你起了新名字';
+    final detail = '$renamed「$name」';
+    _remember('renamed', detail.runes.length <= 160 ? detail : renamed);
     _stage.command('emotion', {'name': 'happy', 'hold': 3200});
     _stage.command('action', {'name': 'hop'});
     _say(l10n.companionRenamed(name));
@@ -2402,7 +2411,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         _showBubble(error, hold: const Duration(seconds: 6), error: true, clearTasks: false);
       } else if (reply.words.isNotEmpty) {
         if (!_replyClearedWidget) {
-          _widgetUpdate(line: reply.words.length > 80 ? '${reply.words.substring(0, 79)}…' : reply.words);
+          _widgetUpdate(line: reply.words.length > 80 ? '${CharacterRange.at(reply.words, 79).stringBefore}…' : reply.words);
         }
         _bubbleTimer?.cancel();
         _bubbleTimer = Timer(Duration(milliseconds: 9000 + reply.words.length * 60), () {
@@ -2752,13 +2761,17 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       if (store == null) return const [];
       final role = _attachment.characterId;
       // When it was said, and whether about the screen, for the full log.
-      CompanionLogEntry timed(CompanionLogEntry entry, Map<String, Object?> row) {
+      CompanionLogEntry? timed(CompanionLogEntry entry, Map<String, Object?> row) {
         final ms = row['said_at_utc'];
         final at = ms is int ? DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true) : null;
         final screen = (row['id']! as String).startsWith(companionScreenLinePrefix);
+        final words = screen && entry.speaker == CompanionLogSpeaker.her
+            ? companionLogScreenWords(row['text']! as String)
+            : entry.text;
+        if (screen && entry.speaker == CompanionLogSpeaker.her && !companionLogHasVisibleText(words)) return null;
         return switch (entry.speaker) {
           CompanionLogSpeaker.you => CompanionLogEntry.you(entry.text, at: at),
-          CompanionLogSpeaker.her => CompanionLogEntry.her(entry.text, who: entry.who, at: at, screen: screen),
+          CompanionLogSpeaker.her => CompanionLogEntry.her(words, who: entry.who, at: at, screen: screen),
           _ => entry,
         };
       }
@@ -2772,7 +2785,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                   ? CompanionLine.user(row['text']! as String)
                   : CompanionLine.her(row['text']! as String),
             ], legacy: row['character_id'] == null))
-              timed(entry, row),
+              ?timed(entry, row),
       ];
       if (!_logOpen) return project();
       // New/edited messages advance next_seq. Forget can remove older messages
@@ -2862,7 +2875,9 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               phoneScreenLines: _screenLines(id),
               hostScreenLineIds: {
                 for (final event in controller.events.whereType<AssistantMessageEvent>())
-                  if (event.message.id.startsWith(companionScreenLinePrefix)) event.message.id,
+                  if (event.message.id.startsWith(companionScreenLinePrefix) &&
+                      companionLogHasVisibleText(companionLogScreenWords(event.message.text)))
+                    event.message.id,
               },
               artifacts: ref.watch(sessionArtifactsProvider(id)),
               olderToCome: chat.hasMoreHistory,
@@ -4222,8 +4237,13 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     ref.listen(companionRenamedProvider, (_, name) {
       if (name == null) return;
       ref.read(companionRenamedProvider.notifier).set(null);
-      // After the page over her has gone.
-      Timer(const Duration(milliseconds: 450), () => _renamedTo(name));
+      // The settings page can close just before the person switches companions.
+      final current = _currentRoom();
+      Timer(const Duration(milliseconds: 450), () {
+        if (current()) {
+          _renamedTo(name);
+        }
+      });
     });
     _queueObserve();
     final surfaces = DshSurfaces.of(context);
@@ -4670,6 +4690,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final navDuration = AppMotion.of(context, AppMotion.standard);
     final sectionNav = CompanionSectionNav(
       selected: _tab.index,
+      overNativeView: _tab == _CompanionTab.room && showStage,
       onSelect: (index) => _selectTab(_CompanionTab.values[index]),
       items: [
         (icon: AppIcons.home, activeIcon: null, label: l10n.companionTabRoom),
@@ -4697,6 +4718,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               CompanionTabLayer(
                 key: ValueKey('companion-tab-${tab.name}'),
                 active: _tab == tab,
+                direction: _tabDirection,
                 duration: tabDuration,
                 child: tab == _CompanionTab.room
                     // Another page over her room covers it like a route: her
@@ -4740,9 +4762,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                 child: AnimatedOpacity(
                   opacity: navShown ? 1 : 0,
                   duration: tabDuration,
-                  child: _tab == _CompanionTab.room && showStage
-                      ? GlassOverNativeView(child: sectionNav)
-                      : sectionNav,
+                  child: sectionNav,
                 ),
               ),
             ),
@@ -5043,33 +5063,125 @@ class _CompanionPageTaskUi implements CompanionAgentTaskUi {
   }
 }
 
-/// Smooth fade + gentle vertical slide transition layer for companion tabs that
-/// keeps visited tab trees mounted, pauses tickers when inactive, and moves
-/// settled inactive tabs offstage so widget queries and paint costs match an
+/// Smooth fade + gentle slide transition layer for companion tabs that keeps
+/// visited tab trees mounted, pauses tickers when inactive, and moves settled
+/// inactive tabs offstage so widget queries and paint costs match an
 /// [IndexedStack].
 @visibleForTesting
 class CompanionTabLayer extends StatefulWidget {
-  const CompanionTabLayer({super.key, required this.active, required this.duration, required this.child});
+  const CompanionTabLayer({
+    super.key,
+    required this.active,
+    required this.duration,
+    this.direction = 0,
+    required this.child,
+  });
 
   final bool active;
   final Duration duration;
+
+  /// Direction of the active switch (`next.index.compareTo(prev.index)`):
+  /// `> 0` moving right, `< 0` moving left, `0` neutral / initial display.
+  final int direction;
   final Widget child;
 
   @override
   State<CompanionTabLayer> createState() => _CompanionTabLayerState();
 }
 
-class _CompanionTabLayerState extends State<CompanionTabLayer> {
+class _CompanionTabLayerState extends State<CompanionTabLayer> with SingleTickerProviderStateMixin {
+  static const _verticalOffset = Offset(0, 0.015);
+  static const _horizontalShift = 0.025;
+
   late bool _offstage = !widget.active;
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: widget.active ? 1 : 0,
+  )..addStatusListener(_onStatus);
+
+  bool _initialized = false;
+  bool _reduced = false;
+  bool _fluid = false;
+  bool _entering = true;
+  Offset _hiddenOffset = _verticalOffset;
+
+  Offset _offsetFor({required bool entering}) {
+    if (_reduced || widget.duration == Duration.zero) return Offset.zero;
+    final dir = widget.direction.sign;
+    if (_fluid && dir != 0) {
+      return Offset((entering ? _horizontalShift : -_horizontalShift) * dir, 0);
+    }
+    return _verticalOffset;
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.active && mounted && !_offstage) {
+      setState(() => _offstage = true);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = AppMotion.reduced(context);
+    _fluid = AppMotion.fluid(context);
+    if (!_initialized) {
+      _initialized = true;
+      _entering = widget.active;
+      _hiddenOffset = _offsetFor(entering: widget.active);
+      if (widget.active && _fluid && widget.direction != 0 && widget.duration > Duration.zero) {
+        _controller.duration = widget.duration;
+        unawaited(_controller.forward(from: 0));
+      } else {
+        _controller.value = widget.active ? 1 : 0;
+        _offstage = !widget.active;
+      }
+      return;
+    }
+    if (_reduced || widget.duration == Duration.zero) {
+      _controller.value = widget.active ? 1 : 0;
+      _offstage = !widget.active;
+    }
+  }
 
   @override
   void didUpdateWidget(CompanionTabLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active) {
-      _offstage = false;
-    } else if (widget.duration == Duration.zero) {
-      _offstage = true;
+    final instant = _reduced || widget.duration == Duration.zero;
+    if (widget.active != oldWidget.active) {
+      _entering = widget.active;
+      _hiddenOffset = _offsetFor(entering: widget.active);
+      if (widget.active) {
+        _offstage = false;
+        if (instant) {
+          _controller.value = 1;
+        } else {
+          _controller.duration = widget.duration;
+          unawaited(_controller.forward());
+        }
+      } else {
+        if (instant) {
+          _controller.value = 0;
+          _offstage = true;
+        } else {
+          _controller.duration = widget.duration;
+          unawaited(_controller.reverse());
+        }
+      }
+    } else if (instant) {
+      if (widget.active && _controller.value != 1) {
+        _controller.value = 1;
+      } else if (!widget.active && (_controller.value != 0 || !_offstage)) {
+        _controller.value = 0;
+        _offstage = true;
+      }
     }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -5080,23 +5192,34 @@ class _CompanionTabLayerState extends State<CompanionTabLayer> {
         excluding: !widget.active,
         child: IgnorePointer(
           ignoring: !widget.active,
-          child: AnimatedSlide(
-            offset: widget.active ? Offset.zero : const Offset(0, 0.015),
-            duration: widget.duration,
-            curve: widget.active ? AppMotion.enter : AppMotion.exit,
-            child: AnimatedOpacity(
-              opacity: widget.active ? 1 : 0,
-              duration: widget.duration,
-              curve: AppMotion.std,
-              onEnd: () {
-                if (!widget.active && mounted && !_offstage) {
-                  setState(() => _offstage = true);
-                }
-              },
-              // Keep the exit slide/fade ticking while muting the inactive tab's
-              // own child tickers (stage, timers, subpage animations) immediately.
-              child: TickerMode(enabled: widget.active, child: widget.child),
-            ),
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) {
+              final v = _controller.value;
+              final Offset offset;
+              final double opacity;
+              if (v <= 0) {
+                offset = _hiddenOffset;
+                opacity = 0;
+              } else if (v >= 1) {
+                offset = Offset.zero;
+                opacity = 1;
+              } else if (_entering) {
+                offset = Offset.lerp(_hiddenOffset, Offset.zero, AppMotion.enter.transform(v))!;
+                opacity = AppMotion.std.transform(v);
+              } else {
+                final exitT = 1 - v;
+                offset = Offset.lerp(Offset.zero, _hiddenOffset, AppMotion.exit.transform(exitT))!;
+                opacity = AppMotion.std.transform(v);
+              }
+              return FractionalTranslation(
+                translation: offset,
+                child: Opacity(opacity: opacity.clamp(0.0, 1.0), child: child),
+              );
+            },
+            // Keep the exit slide/fade ticking while muting the inactive tab's
+            // own child tickers (stage, timers, subpage animations) immediately.
+            child: TickerMode(enabled: widget.active, child: widget.child),
           ),
         ),
       ),
