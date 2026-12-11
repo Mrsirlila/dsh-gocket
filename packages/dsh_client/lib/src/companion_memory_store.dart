@@ -481,6 +481,13 @@ class CompanionMemoryStore {
         // Early v25 archives already have per-source reads but may lack the guards.
         _installLegacyReadGuards();
         _initializeShownScreenPermission();
+        _db.execute('''
+          CREATE TABLE IF NOT EXISTS memory_social_visit_receipts (
+            event_id TEXT PRIMARY KEY NOT NULL,
+            card_id TEXT REFERENCES memory_cards(id) ON DELETE SET NULL
+          );
+          CREATE INDEX IF NOT EXISTS memory_social_visit_card ON memory_social_visit_receipts(card_id);
+        ''');
         // Chat reads a separate window of screen speech, even when the room has none.
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_messages_screen_history
           ON memory_messages(character_id,session_id,first_seq)
@@ -654,13 +661,14 @@ class CompanionMemoryStore {
     return result;
   }
 
-  void _recoverDeferredOriginals({String? throughId, Set<String> pendingEarlierScreenIds = const {}}) {
+  void _recoverDeferredOriginals({String? throughId, int? throughTime, Set<String> pendingEarlierScreenIds = const {},
+      void Function()? onIsolation}) {
     // A replay calls submitMessage itself. Publish an error only after its
     // pass unwinds, so the current row cannot wait on its own transcript.
     _originalRecoveryFailure = null;
     final invalidReplyKeys = <(String, List<Object?>)>[];
-    final replayed = _withScreenUsageJournal(create: false,
-        beforeIsolatingOriginals: (journal) => _replayOriginals(journal, throughId: throughId,
+    final replayed = _withScreenUsageJournal(create: false, onIsolation: onIsolation,
+        beforeIsolatingOriginals: (journal) => _replayOriginals(journal, throughId: throughId, throughTime: throughTime,
             pendingEarlierScreenIds: pendingEarlierScreenIds, salvaging: true),
         onFailure: (error) {
       // Only a lock or a full archive clears up later. A damaged journal must
@@ -674,17 +682,17 @@ class CompanionMemoryStore {
     }, (journal) {
       journal.execute('PRAGMA secure_delete=ON');
       journal.execute('BEGIN');
-      _replayOriginals(journal, throughId: throughId, pendingEarlierScreenIds: pendingEarlierScreenIds,
+      _replayOriginals(journal, throughId: throughId, throughTime: throughTime, pendingEarlierScreenIds: pendingEarlierScreenIds,
           invalidReplyKeys: invalidReplyKeys);
       journal.execute('COMMIT');
     });
-    _retrySettledReceiptCleanup();
+    _retrySettledReceiptCleanup(onIsolation: onIsolation);
     if (!replayed || invalidReplyKeys.isEmpty) {
       return;
     }
     // A peer can repair the payload without changing its stored checksum.
     // Read it again under the cleanup write lock before discarding anything.
-    _withScreenUsageJournal(create: false, waitForLock: false, (journal) {
+    _withScreenUsageJournal(create: false, waitForLock: false, onIsolation: onIsolation, (journal) {
       journal.execute('PRAGMA secure_delete=ON');
       journal.execute('BEGIN IMMEDIATE');
       const where = 'archive_id=? AND request_id=? AND source_id=?';
@@ -701,7 +709,7 @@ class CompanionMemoryStore {
   // A damaged file stays intact under the isolation lock while readable
   // confirmations pass through the same authorization and ordering as usual.
   bool _replayOriginals(Database journal, {
-    String? throughId, bool salvaging = false, Set<String> pendingEarlierScreenIds = const {},
+    String? throughId, int? throughTime, bool salvaging = false, Set<String> pendingEarlierScreenIds = const {},
     List<(String, List<Object?>)>? invalidReplyKeys,
   }) {
     final current = archive;
@@ -709,6 +717,7 @@ class CompanionMemoryStore {
     final tracked = tables.contains('original_receipt_order');
     SqliteException? unreadable;
     var canIsolate = true;
+    Set<int>? callbackPositions;
     late final recoveredSequences = _readOriginalSequences(journal);
     final candidates = <({String table, String message, int? sequence, int? Function() pendingTime, int position, bool Function() replay, bool Function() valid})>[];
     for (final (table, apply) in [
@@ -736,15 +745,16 @@ class CompanionMemoryStore {
         // Fetch the receipt directly and recover its order from the separate table.
         readBySlot = true;
         rows = _readableUsageRows(journal, table, includeSlot: true).where((row) =>
-            row['archive_id'] == current['id'] && _verifiedOriginalRow(table, row));
+            row['archive_id'] == current['id']);
       }
       for (final row in rows) {
-        bool valid() => readBySlot || _verifiedOriginalRow(table, row);
+        late final verified = _verifiedOriginalRow(table, row);
         if (table == 'shown_screen_lines' && row['source_id'] != throughId &&
             pendingEarlierScreenIds.contains(row['source_id'])) {
-          if (valid()) canIsolate = false;
+          if (verified) canIsolate = false;
           continue;
         }
+        final position = candidates.length;
         bool replay() {
           _replayingTranscript = true;
           try {
@@ -762,7 +772,8 @@ class CompanionMemoryStore {
           }
           // A live callback may be saving this very receipt. Subsequent
           // confirmations still belong to their own future opportunity.
-          return throughId != null && throughId == (table == 'shown_screen_lines' ? row['source_id']
+          return (callbackPositions?.contains(position) ?? true) && throughId != null &&
+              throughId == (table == 'shown_screen_lines' ? row['source_id']
               : "reply:${row['source_id']}:${row['request_id']}");
         }
         final int? sequence;
@@ -781,36 +792,63 @@ class CompanionMemoryStore {
           return ready ? row['said_at'] as int : null;
         }
         candidates.add((table: table, message: message, sequence: sequence, pendingTime: pendingTime,
-            position: candidates.length, replay: replay, valid: valid));
+            position: position, replay: replay, valid: () => verified));
       }
     }
     var useTableOrder = false;
     if (unreadable != null) {
-      candidates.removeWhere((receipt) => !receipt.valid());
-      // A copy whose message is already archived or forgotten appends nothing,
-      // so it cannot make the order of the remaining receipts ambiguous.
-      final unsettled = candidates.where((receipt) => _db.select(
+      // A readable key can still locate the live callback when its payload is invalid.
+      candidates.removeWhere((receipt) => !receipt.valid() && (tracked || receipt.message != throughId));
+    }
+    // The collection visits each table contiguously. Readable legacy tables
+    // also need a cross-table merge when more than one can append to history.
+    final legacyAcrossTables = !tracked && candidates.isNotEmpty && candidates.first.table != candidates.last.table;
+    if (unreadable != null || legacyAcrossTables) {
+      // On a healthy read, keep invalid copies available for ordinary cleanup.
+      // Only valid, still-unarchived receipts can affect transcript order.
+      final eligible = candidates.where((receipt) => receipt.valid());
+      final unsettled = eligible.where((receipt) => _db.select(
           'SELECT 1 FROM memory_messages WHERE id=? UNION ALL SELECT 1 FROM memory_deleted_messages WHERE id=?',
           [receipt.message, receipt.message]).isEmpty).toList();
       if (unsettled.any((receipt) => receipt.sequence == null)) {
         // Both the ordinary and fallback queries visit one table in rowid order.
         // That order has no meaning across two different receipt tables.
-        if (unsettled.any((receipt) => receipt.table != unsettled.first.table)) {
-          if (tracked) {
+        final liveCopies = !tracked && throughTime != null && throughId != null
+            ? candidates.where((receipt) => receipt.message == throughId).toList() : null;
+        if (unsettled.any((receipt) => receipt.table != unsettled.first.table) || (liveCopies?.isNotEmpty ?? false)) {
+          if (tracked && unreadable != null) {
             // Its original sequence may become readable on the next pass.
             if (!salvaging) throw unreadable;
             return false;
           }
           // Legacy journals only recorded table-local insertion order. Merge by
           // speech time without reversing that order if the wall clock went back.
+          final pending = <int, int>{};
+          for (final receipt in unsettled) {
+            final at = receipt.pendingTime();
+            if (at != null) pending[receipt.position] = at;
+          }
+          if (liveCopies != null && liveCopies.isNotEmpty) {
+            final anchors = liveCopies.map((receipt) => receipt.position).where(pending.containsKey).toSet();
+            if (anchors.isEmpty) {
+              anchors.add(liveCopies.first.position);
+            }
+            callbackPositions = anchors;
+          }
           final latest = <String, int>{};
           final times = <int, int>{};
-          for (final receipt in unsettled) {
-            final saidAt = receipt.pendingTime();
-            if (saidAt == null) continue;
-            final time = math.max(latest[receipt.table] ?? 0, saidAt);
-            latest[receipt.table] = time;
-            times[receipt.position] = time;
+          for (final receipt in candidates) {
+            final saidAt = pending[receipt.position];
+            if (saidAt != null) {
+              final time = math.max(latest[receipt.table] ?? 0, saidAt);
+              latest[receipt.table] = time;
+              times[receipt.position] = time;
+            } else if (callbackPositions?.contains(receipt.position) ?? false) {
+              // A valid live callback orders later receipts in its table. An invalid copy does not.
+              final time = math.max(latest[receipt.table] ?? 0, throughTime!);
+              if (receipt.valid()) latest[receipt.table] = time;
+              times[receipt.position] = time;
+            }
           }
           candidates.sort((a, b) {
             final byTime = (times[a.position] ?? -1).compareTo(times[b.position] ?? -1);
@@ -1026,6 +1064,57 @@ class CompanionMemoryStore {
     return session;
   });
 
+  /// Records an observed visit for its captured character without adding chat.
+  /// A deleted card leaves a consumed event receipt; retries never recreate it.
+  MemoryRow? rememberSocialVisit({
+    required String eventId,
+    required String characterId,
+    required String text,
+    required int observedAtMs,
+    required String expectedArchiveId,
+    required int expectedControlRevision,
+  }) {
+    _messageText(eventId);
+    validateMemoryCardText(text);
+    _checkedNow(observedAtMs);
+    return _transaction(() {
+      final captured = archive;
+      if (captured['id'] != expectedArchiveId || captured['control_revision'] != expectedControlRevision) {
+        throw _conflict;
+      }
+      _checkMemoryCharacter(characterId);
+      MemoryRow readCard(String id) {
+        final row = _db.select('''
+          SELECT c.*,t.mode AS topic_mode FROM memory_cards c JOIN memory_topics t ON t.id=c.topic_id WHERE c.id=?
+        ''', [id]).single;
+        if (row['character_id'] != characterId) throw _conflict;
+        return _card(row);
+      }
+
+      final previous = _db.select('SELECT card_id FROM memory_social_visit_receipts WHERE event_id=?', [eventId]);
+      if (previous.isNotEmpty) {
+        final cardId = previous.single['card_id'] as String?;
+        return cardId == null ? null : readCard(cardId);
+      }
+      final controlled = _bodyControlledTopics(text, characterId: characterId);
+      if (controlled.length > 1) throw _conflict;
+      final at = _checkedNow();
+      final id = _createId();
+      final topic = controlled.isEmpty ? _createId() : controlled.single;
+      if (controlled.isEmpty) {
+        _db.execute('INSERT INTO memory_topics(id,character_id) VALUES(?,?)', [topic, characterId]);
+      }
+      _db.execute('''
+        INSERT INTO memory_cards(id,row_rev,kind,text,keywords,pinned,scope,eligible,status,manual,topic_id,
+          source_at_ms,created_at_ms,updated_at_ms,cleanup_history_complete,collection,character_id)
+        VALUES(?,1,'episode',?,?,0,'real',1,'current',0,?,?,?,?,1,'our_story',?)
+      ''', [id, text, jsonEncode([text]), topic, observedAtMs, at, at, characterId]);
+      _db.execute('INSERT INTO memory_social_visit_receipts(event_id,card_id) VALUES(?,?)', [eventId, id]);
+      _bumpMemory();
+      return readCard(id);
+    });
+  }
+
   List<MemoryRow> cards({bool includeInactive = false}) => [for (final row in _cardRows(includeInactive)) _card(row)];
 
   ResultSet _cardRows(bool includeInactive) => _db.select('''
@@ -1051,6 +1140,9 @@ class CompanionMemoryStore {
     ...row,
     'layer': _memoryLayer(row.containsKey('collection') ? row['collection'] as String : 'about_you'),
     if (row['collection'] == 'recent') 'source': _noticeSource(row['id'] as String),
+    if (row['collection'] == 'our_story' &&
+        _db.select('SELECT 1 FROM memory_social_visit_receipts WHERE card_id=?', [row['id']]).isNotEmpty)
+      'source': {'kind': 'social_visit'},
     'keywords': (jsonDecode(row['keywords'] as String) as List).cast<String>(),
     'pinned': row['pinned'] == 1,
     'eligible': row['eligible'] == 1,
@@ -1369,7 +1461,7 @@ class CompanionMemoryStore {
       _pollingRecoveryJournal = true;
       try {
         _retryDeferredScreenUsage(recoverOriginals: true, observedOriginal: probe == _TranscriptProbe.pending,
-            throughId: throughId, pendingEarlierScreenIds: pendingEarlier);
+            throughId: throughId, throughTime: saidAtUtc, pendingEarlierScreenIds: pendingEarlier);
       } finally {
         _pollingRecoveryJournal = false;
       }
@@ -3449,7 +3541,7 @@ class CompanionMemoryStore {
   }
 
   List<String> _supportedWords(MemoryRow card) {
-    final support = card['manual'] == true
+    final support = card['manual'] == true || (card['source'] as MemoryRow?)?['kind'] == 'social_visit'
         ? [card['text'] as String]
         : [
             for (final source in _db.select(
