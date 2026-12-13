@@ -11,6 +11,7 @@ import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/app_info.dart';
 import '../../state/connection_state.dart';
+import '../../state/device_hub_state.dart';
 import '../../state/hosts_state.dart';
 import '../common/app_dialog.dart';
 import '../common/ask_ai.dart';
@@ -21,6 +22,7 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/web_view_page.dart';
+import 'devices_page.dart';
 import 'host_key_dialog.dart';
 import 'host_status.dart';
 import 'link_progress.dart';
@@ -250,6 +252,14 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
               spot: Spots.remoteSessionBackup,
               onTap: () => push(const SessionBackupPage()),
             ),
+            if (ref.watch(deviceHubProvider).value != null)
+              SettingsTile(
+                icon: AppIcons.remoteHosts,
+                tinted: false,
+                title: l10n.devicesTitle,
+                subtitle: l10n.devicesEntryHint,
+                onTap: () => push(const DevicesPage()),
+              ),
             SettingsTile(
               icon: AppIcons.webConsole,
               tinted: false,
