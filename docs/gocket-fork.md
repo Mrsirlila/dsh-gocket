@@ -17,7 +17,18 @@
 
 上游发 `vX.Y.Z` 时，我们发 **`X.Y.(Z+1)`**（例如上游 1.4.1 → 我们 1.4.2；上游 1.5.0 → 我们 1.5.1）。
 
-当前基线：上游 `v1.9.0` 的 main（`94dec6671`，2026-12-13，52 个提交）已并入 **1.9.1**。
+当前基线：上游 `v2.1.0` 的 main（`24f426df8`，2026-12-17，35 个提交）已并入 **2.1.1**
+（中间跨 1.9.1 / 1.9.2 / 2.0.0）。本次冲突 26 处：5 处版本行、`README.md`、8 个 Dart 文件、
+12 张 remote golden。上游新增 `HostKind.computer` 与 `_ComputersSection`，与 fork 的
+`HostKind.pocket` 并存：`HostKind { local, ssh, relay, pocket, computer }`，`HostRef.pocket` /
+`HostRef.computer`、decode、`hostLabel`、`hostLinkProvider`、`hostNameProvider`、`notify_state`、
+`island_gate`、`host_status`、`host_switcher` 都是两边都留。
+
+⚠ `_ComputersSection` 必须排在 `_RemoteSection` 之后：放前面会把「自建服务器 · 邮箱登录」
+挤出首屏，4 个 remote 测试文件 15 条断言全挂（tap 落空）。12 张 golden 取 fork 侧，
+合并后的新 UI 差异（host_sheet 29%）要在 CI 的 Render updated goldens 重渲染。
+
+此前 `v1.9.0` 的 main（`94dec6671`，2026-12-13，52 个提交）已并入 **1.9.1**。
 此前 `255c5b881`（1.8.3）与 `fb8cddb29`（1.7.4）均已并入。合并冲突集中在 5 处版本行、
 `AGENTS.md` 与 `drawer_ssh*` golden；`session_api.dart` / `background_session_read.dart` /
 `tunnel_carrier.dart` 三处，上游自带的 `models/catalog` 回退已覆盖我们的旧实现，一律取上游。
