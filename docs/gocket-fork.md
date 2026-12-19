@@ -17,7 +17,19 @@
 
 上游发 `vX.Y.Z` 时，我们发 **`X.Y.(Z+1)`**（例如上游 1.4.1 → 我们 1.4.2；上游 1.5.0 → 我们 1.5.1）。
 
-当前基线：上游 `v2.1.0` 的 main（`24f426df8`，2026-12-17，35 个提交）已并入 **2.1.1**
+当前基线：上游 `v2.1.2` 的 main（`f5fd6e51f`，2026-12-19，22 个提交）已并入 **2.1.3**。
+本次只剩 6 处冲突：5 处版本行 + `README.md`。上游把 README 改成七语种（默认英文
+`README.md`，中文 `README.zh.md`，另有 en/ja/ru/ko/es）；fork 已把这 7 份里的
+`ccch1mneyyy/dsh-go` 链接换成 `Mrsirlila/dsh-gocket`、去掉官网下载入口（`cd dsh-gocket`），
+「衍生发布」那行保留原作者链接。上游新增 ja/ru/es/ko 四语种，fork 私有的 54 个 key
+（pocket 41 / phone 7 / android_shell 5 / search 1）缺这四个语的翻译，l10n_merge 会报 216 条错：
+已补 `pocket_{ja,ru,es,ko}.arb` 新文件，并把缺的 key 加进 phone/android_shell/search 的四语文件。
+`l10n_merge` 需带 `FLUTTER` 且带代理（gen-l10n 会 `dart pub get`），`flutter test` 的 sqlite3
+build hook 首次也要代理下载；但**代理 env 会让测试里本机 HTTP 全挂**（`HttpException: Connection
+closed before full header was received, uri = http://127.0.0.1:…`），warm 之后跑测试要去掉
+`HTTP_PROXY/HTTPS_PROXY`。测试 `+575 ~19 -33`，仍是那几组既有噪声。
+
+此前上游 `v2.1.0` 的 main（`24f426df8`，2026-12-17，35 个提交）已并入 **2.1.1**
 （中间跨 1.9.1 / 1.9.2 / 2.0.0）。本次冲突 26 处：5 处版本行、`README.md`、8 个 Dart 文件、
 12 张 remote golden。上游新增 `HostKind.computer` 与 `_ComputersSection`，与 fork 的
 `HostKind.pocket` 并存：`HostKind { local, ssh, relay, pocket, computer }`，`HostRef.pocket` /
