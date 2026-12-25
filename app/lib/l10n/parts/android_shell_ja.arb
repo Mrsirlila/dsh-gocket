@@ -66,8 +66,6 @@
   "androidShellErrorStopFailed": "停止を確認できませんでした。状態を更新して再度停止してください。",
   "androidShellErrorUnknown": "操作結果を確認できませんでした。先に結果を確認し、送信済みコマンドを自動で再試行しないでください。",
   "androidShellRootName": "Root",
-  "androidShellRootHint": "端末はすでに root 化済み（Magisk、KernelSU、APatch）。接続を押すと root 管理アプリが一度だけ確認し、このチャネルは root としてコマンドを実行します — Shizuku、ワイヤレスデバッグ、ユーザー補助サービスは不要です。",
-  "androidShellRootAvailable": "su が見つかりました",
   "androidShellErrorRootMissing": "この端末に su が見つかりません。まず root 化するか（Magisk / KernelSU / APatch）、root 管理アプリで su を再有効化してください。",
   "androidShellErrorRootDenied": "root 権限が拒否されました。root 管理アプリで dsh-Go を許可し、もう一度接続を押してください。"
 }

@@ -1283,8 +1283,6 @@
   "androidShellErrorStopFailed": "Остановка не подтверждена. Обновите статус и повторите остановку.",
   "androidShellErrorUnknown": "Не удалось подтвердить результат. Сначала проверьте его — не повторяйте отправленную команду автоматически.",
   "androidShellRootName": "Root",
-  "androidShellRootHint": "Телефон уже рутирован (Magisk, KernelSU или APatch). Нажмите «Подключить»: ваш менеджер root один раз спросит разрешение, и этот канал будет выполнять команды от root — без Shizuku, без беспроводной отладки, без службы специальных возможностей.",
-  "androidShellRootAvailable": "su найден",
   "androidShellErrorRootMissing": "В этом телефоне не найден su. Сначала получите root (Magisk / KernelSU / APatch) или снова включите su в менеджере root.",
   "androidShellErrorRootDenied": "В доступе root отказано. Разрешите dsh-Go в менеджере root и снова нажмите «Подключить».",
   "androidBackgroundProtectionTitle": "Усиленная защита в фоне",

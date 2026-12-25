@@ -4214,13 +4214,6 @@ class L10nZh extends L10n {
   String get androidShellRootName => 'Root';
 
   @override
-  String get androidShellRootHint =>
-      '手机已经 root（Magisk、KernelSU、APatch 都行）。点「连接」后 root 管理器会请求一次授权，之后这条通道直接以 root 身份执行命令；不需要 Shizuku、无线调试，也不需要无障碍服务。';
-
-  @override
-  String get androidShellRootAvailable => '已找到 su';
-
-  @override
   String get androidShellErrorRootMissing => '这台手机上没找到 su。请先 root 手机（Magisk / KernelSU / APatch），或在 root 管理器里重新启用 su。';
 
   @override

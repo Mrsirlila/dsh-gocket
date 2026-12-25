@@ -4220,13 +4220,6 @@ class L10nJa extends L10n {
   String get androidShellRootName => 'Root';
 
   @override
-  String get androidShellRootHint =>
-      '端末はすでに root 化済み（Magisk、KernelSU、APatch）。接続を押すと root 管理アプリが一度だけ確認し、このチャネルは root としてコマンドを実行します — Shizuku、ワイヤレスデバッグ、ユーザー補助サービスは不要です。';
-
-  @override
-  String get androidShellRootAvailable => 'su が見つかりました';
-
-  @override
   String get androidShellErrorRootMissing =>
       'この端末に su が見つかりません。まず root 化するか（Magisk / KernelSU / APatch）、root 管理アプリで su を再有効化してください。';
 

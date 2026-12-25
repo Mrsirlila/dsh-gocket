@@ -4526,13 +4526,6 @@ class L10nRu extends L10n {
   String get androidShellRootName => 'Root';
 
   @override
-  String get androidShellRootHint =>
-      'Телефон уже рутирован (Magisk, KernelSU или APatch). Нажмите «Подключить»: ваш менеджер root один раз спросит разрешение, и этот канал будет выполнять команды от root — без Shizuku, без беспроводной отладки, без службы специальных возможностей.';
-
-  @override
-  String get androidShellRootAvailable => 'su найден';
-
-  @override
   String get androidShellErrorRootMissing =>
       'В этом телефоне не найден su. Сначала получите root (Magisk / KernelSU / APatch) или снова включите su в менеджере root.';
 

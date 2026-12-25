@@ -4227,13 +4227,6 @@ class L10nKo extends L10n {
   String get androidShellRootName => 'Root';
 
   @override
-  String get androidShellRootHint =>
-      '휴대폰이 이미 루팅되어 있습니다(Magisk, KernelSU 또는 APatch). 연결을 누르면 루트 관리자가 한 번 묻고, 이 채널은 루트로 명령을 실행합니다 — Shizuku, 무선 디버깅, 접근성 서비스가 필요 없습니다.';
-
-  @override
-  String get androidShellRootAvailable => 'su를 찾았습니다';
-
-  @override
   String get androidShellErrorRootMissing =>
       '이 휴대폰에 su가 없습니다. 먼저 루팅하거나(Magisk / KernelSU / APatch) 루트 관리자에서 su를 다시 활성화하세요.';
 

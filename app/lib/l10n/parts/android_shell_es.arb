@@ -66,8 +66,6 @@
   "androidShellErrorStopFailed": "No se confirmó la detención. Actualiza el estado y vuelve a intentar detener.",
   "androidShellErrorUnknown": "No se pudo confirmar el resultado. Verifícalo primero y nunca reintentes automáticamente un comando ya enviado.",
   "androidShellRootName": "Root",
-  "androidShellRootHint": "El teléfono ya tiene root (Magisk, KernelSU o APatch). Pulsa Conectar: tu gestor de root pregunta una vez y este canal ejecuta comandos como root — sin Shizuku, sin depuración inalámbrica, sin servicio de accesibilidad.",
-  "androidShellRootAvailable": "su encontrado",
   "androidShellErrorRootMissing": "No se encontró su en este teléfono. Hazle root primero (Magisk / KernelSU / APatch) o vuelve a habilitar su en tu gestor de root.",
   "androidShellErrorRootDenied": "Se denegó el acceso root. Permite dsh-Go en tu gestor de root y pulsa Conectar de nuevo."
 }

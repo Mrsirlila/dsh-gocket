@@ -4423,13 +4423,6 @@ class L10nEs extends L10n {
   String get androidShellRootName => 'Root';
 
   @override
-  String get androidShellRootHint =>
-      'El teléfono ya tiene root (Magisk, KernelSU o APatch). Pulsa Conectar: tu gestor de root pregunta una vez y este canal ejecuta comandos como root — sin Shizuku, sin depuración inalámbrica, sin servicio de accesibilidad.';
-
-  @override
-  String get androidShellRootAvailable => 'su encontrado';
-
-  @override
   String get androidShellErrorRootMissing =>
       'No se encontró su en este teléfono. Hazle root primero (Magisk / KernelSU / APatch) o vuelve a habilitar su en tu gestor de root.';
 
