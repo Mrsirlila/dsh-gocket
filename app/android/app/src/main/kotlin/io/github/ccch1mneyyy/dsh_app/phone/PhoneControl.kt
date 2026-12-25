@@ -453,10 +453,27 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     }
 
     private val shellLazy: Lazy<io.github.ccch1mneyyy.dsh_app.phone.shell.AndroidShellController> = lazy {
-        io.github.ccch1mneyyy.dsh_app.phone.shell.AndroidShellController(app) {
+        io.github.ccch1mneyyy.dsh_app.phone.shell.AndroidShellController(
+            app,
+            rootUnlocked = { rootUnlocked() },
+            refreshRootUnlocked = { refreshRootUnlocked() },
+        ) {
             ticker.execute { emitStatus() }
         }
     }
+
+    /**
+     * gocket: Root is a free switch, not a plugin-only capability. Unlocked when the upstream
+     * host-root gate is open, or when the phone has su and the Root switch is on (the same switch
+     * that drives [rootScreen]).
+     */
+    private fun rootUnlocked(): Boolean =
+        runCatching { io.github.ccch1mneyyy.dsh_app.root.RootAccessGate.get(app).isUnlocked() }.getOrDefault(false) ||
+            (rootEnabled() && rootScreen.available())
+
+    private fun refreshRootUnlocked(): Boolean =
+        runCatching { io.github.ccch1mneyyy.dsh_app.root.RootAccessGate.get(app).refresh().unlocked }.getOrDefault(false) ||
+            (rootEnabled() && rootScreen.available())
     val shell: io.github.ccch1mneyyy.dsh_app.phone.shell.AndroidShellController by shellLazy
 
     /** Immediately disconnects any active root shell lease when the host-root gate locks. */
@@ -601,6 +618,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     /** The switch behind the root row; the driver and the status both read it. */
     fun setRootEnabled(enabled: Boolean): Map<String, Any?> {
         prefs.edit().putBoolean(K_ROOT, enabled).apply()
+        if (!enabled) revokeRootShell()
         emitStatus()
         return mapOf("ok" to true, "enabled" to enabled)
     }

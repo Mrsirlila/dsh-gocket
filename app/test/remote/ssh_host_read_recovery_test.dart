@@ -125,6 +125,9 @@ void main() {
         await prefs.setString(HostsController.prefsKey, jsonEncode([_host.toJson()]));
         final retry = find.byKey(const ValueKey('retry-ssh-host-list'));
         await tester.scrollUntilVisible(retry, 200, scrollable: find.byType(Scrollable).first);
+        // gocket: the Pocket card sits above SSH, so make sure the row is fully on screen before tapping.
+        await tester.ensureVisible(retry);
+        await tester.pump();
         await tester.tap(retry);
         await pumpFrames(tester);
       } else if (entry.endsWith('shortcut')) {
