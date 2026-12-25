@@ -17,7 +17,31 @@
 
 上游发 `vX.Y.Z` 时，我们发 **`X.Y.(Z+1)`**（例如上游 1.4.1 → 我们 1.4.2；上游 1.5.0 → 我们 1.5.1）。
 
-当前基线：上游 `v2.1.2` 的 main（`f5fd6e51f`，2026-12-19，22 个提交）已并入 **2.1.3**。
+当前基线：上游 `v2.3.3` 的 main（`9a2c6fe1f`，2026-12-25，31 个提交）已并入 **2.3.4**。
+本次冲突 32 处：5 处版本行（→ 2.3.4+1 / `> dsh-go 2.3.4`）、16 张 remote golden，以及 11 个文件：
+`PhoneAndroidShell.kt`、`AndroidShellController.kt`、`ShellLink.kt`、`ShellRootBackend.kt`、
+`android_shell_channel.dart`、`android_shell_page.dart`、`host_switcher.dart`、`remote_screen.dart`、
+`settings_screen.dart`、`android_shell_channel_test.dart`、`remote_widgets_test.dart`。
+上游本轮自带 `#4065` 的 Root 基建（`app/android/.../root/RootAccessGate.kt` 等，root 由 `host-root` 插件门控），
+与 fork 自研的 root 通道正面相撞。解决：**root 的 Kotlin / Dart 实现取上游**（`ShellRootBackend` 改为
+`RootProcess::startSu` + `RootCommands.appProcessFor` + `ShellLink.root(...)`，30s 初始探测超时、`uid == 0` 身份校验、
+`rootPluginRequired` / `rootCancelled` / `rootStartFailed` 等错误码），fork 的「Root 开关」继续生效：
+`PhoneControl.kt` 的 `shellLazy` 显式给 `AndroidShellController` 传
+`rootUnlocked = { RootAccessGate.get(app).isUnlocked() || (rootEnabled() && rootScreen.available()) }`（`refreshRootUnlocked` 同理），
+`setRootEnabled(false)` 时调 `revokeRootShell()`。fork 的 `RootScreenDriver`（手机操控 root 驱动，替无障碍）、
+`setRootEnabled` IPC、两处开关 UI、`phoneRoot*` 文案原样保留（见下面 Root 章节）。
+l10n 撞了 2 个 key（fork `android_shell_*.arb` 与上游 `root_*.arb` 都有 `androidShellRootHint` /
+`androidShellRootAvailable`）：删 fork 的这两行（上游页面用上游语义），`l10n_merge` 后 115 parts / 12031 keys。
+`remote_screen`：采用上游新的统一主机布局（顶部 `_AccountCard`、扫码卡、`_RelayHostsSection`(unmergedRelays)、
+`_ComputersSection(onUse:)`），fork 的 Pocket 段放在 `_ActiveCard` 之后，`_PocketRow` 保留；fork 的 `_RemoteSection` 删除。
+`host_switcher` 保留 pocket 行 + 用 `unmergedRelays`；`settings_screen` 保留 fork 的 Root 开关行并加上游 `nativeSettingsItems(['phone'])`。
+`ssh_host_read_recovery_test` 因 Pocket 卡加高、`scrollUntilVisible` 后 tile 中心仍在屏外，tap 前补了 `ensureVisible`。
+测试 `+625 ~19 -36`（36 = relay_credit 1 + bootstrap 15 + golden 20）；golden 取 fork 侧，
+本轮上游 UI 改版后 20 张失败（drawer_ssh 4 / host_sheet 2 / remote_* 12 / ssh_form_* 2 等），需在 CI 重渲染。
+`flutter analyze --no-pub`：No issues（134.0s）；guide_sync：40 files；`py tooling/build_number.py` → 12251837；
+`build-gocket-234.bat` 399.7s，APK 246478295 字节，SHA-256 `647367DC843ED451E02B9FF43512D1488DE78A728175FC53EA02C4DF501D80D5`。
+
+此前上游 `v2.1.2` 的 main（`f5fd6e51f`，2026-12-19，22 个提交）已并入 **2.1.3**。
 本次只剩 6 处冲突：5 处版本行 + `README.md`。上游把 README 改成七语种（默认英文
 `README.md`，中文 `README.zh.md`，另有 en/ja/ru/ko/es）；fork 已把这 7 份里的
 `ccch1mneyyy/dsh-go` 链接换成 `Mrsirlila/dsh-gocket`、去掉官网下载入口（`cd dsh-gocket`），
@@ -102,11 +126,19 @@ git grep -n "pocketAddHost" app/lib                # Spots 与 add 行都在
 
 `app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/shell/`：
 
-- `ShellRootBackend.kt`：`su -c "CLASSPATH=<cp> exec /system/bin/app_process /system/bin <AndroidShellMain>"` 起进程，stdio 交给与 ADB 后端相同的 `ShellWire` 帧协议；`available()` 先看 `SU_PATHS` 可执行位，再退回 `sh -c "command -v su"`（`SU_PATHS` 含 `/system/bin/su`、`/system/xbin/su`、`/sbin/su`、`/su/bin/su`、`/debug_ramdisk/su`、`/data/adb/ksu/bin/su`、`/data/adb/ap/bin/su`）
-- `ShellLink.kt` 的 `fun process(process: java.lang.Process): ShellLink`（backend 名 `"root"`）
-- `ShellProtocol.kt` 的 `validUid`：`"root" -> uid == 0`
-- `AndroidShellController.kt`：backend 接受 `"root"`、`rootStatus`、`rootMissing` 原因、`connection()` / `cancel()` / `cancelAll()` 的 root 分支
-- `PhoneAndroidShell.kt` 的授权判断 `|| backend == "root" && uid == 0`
+- `ShellRootBackend.kt`（2.3.4 起用上游实现，fork 自研版已被替换）：`RootProcess::startSu` 走 `su -c` 起
+  `RootCommands.appProcessFor(AndroidShellMain)`；`ShellLink.root(process, initialProbeTimeoutMs)`；30s 初始探测超时、
+  `uid == 0` 身份校验、stderr 独立排空，错误码 `rootPluginRequired` / `rootCancelled` / `rootStartFailed` / `rootTimeout` / `identityChanged`。
+  `status()` 报 `available` / `connected` / `starting`；`available` = `rootUnlocked()`。
+- `ShellLink.kt`：上游 `ShellLink.root(process, initialProbeTimeoutMs)`（backend 名 `"root"`，带 `initialProbeTimeoutMs`、`uid` 校验）
+- `ShellProtocol.kt` 的 `validUid`：`"root" -> uid == 0`（上游与 fork 都有，合并后保留）
+- `AndroidShellController.kt`：2.3.4 起为上游结构——`internal constructor(context, rootUnlocked, refreshRootUnlocked, includePlatformBackends=true, onChanged)`；
+  backend 接受 `"root"`；`status()` 多报 `rootUnlocked`；`configure` / `acquire` / lease 校验 `refreshRootUnlocked()`；`revokeRoot()`、`connection()` / `cancel()` / `cancelAll()` 的 root 分支。
+- `PhoneAndroidShell.kt`：授权判断改 upstream 的 `ShellProtocol.validUid(backend, uid)`，grant key 改为 `"$GRANT:$backend:$uid"`
+- **fork 的独立 root 开关绑定**（务必保留）：`PhoneControl.kt` 的 `shellLazy` 传
+  `rootUnlocked = { RootAccessGate.get(app).isUnlocked() || (rootEnabled() && rootScreen.available()) }`，`refreshRootUnlocked` 同理；
+  `setRootEnabled(false)` → `revokeRootShell()`。这样 rooted 手机 + Root 开关开（默认 true）→ AI Shell 的 Root 后端照样可选，不需装 host-root 插件。
+- `app/lib/phone/android_shell_channel.dart`、`app/lib/ui/phone/android_shell_page.dart` 取上游（`rootUnlocked`、`root.available/connected/starting`、`androidShellRootBackend` 等 key）。
 
 ### 2. 手机操控的 root 驱动
 
