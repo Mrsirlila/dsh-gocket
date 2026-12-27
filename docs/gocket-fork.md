@@ -17,7 +17,19 @@
 
 上游发 `vX.Y.Z` 时，我们发 **`X.Y.(Z+1)`**（例如上游 1.4.1 → 我们 1.4.2；上游 1.5.0 → 我们 1.5.1）。
 
-当前基线：上游 `v2.3.3` 的 main（`9a2c6fe1f`，2026-12-25，31 个提交）已并入 **2.3.4**。
+当前基线：上游 main（`8d197d8a9`，2026-12-28，2 个提交）已并入 **2.3.5**。
+上游这次没有抬版本号（`app/pubspec.yaml` 仍是 2.3.3+1）；fork 主动跳到 **2.3.5**（`2.3.5+1` / `> dsh-go 2.3.5`）：
+main 上这两笔大概率会作为上游 2.3.4 发布，fork 保持 +1。两笔：`2fd1604f8` Revert external issue forms from #162 (#4531)
+（删 `.github/ISSUE_TEMPLATE/{bug,config,feature}.yml`）；`8d197d8a9` fix(runtime) (#4556)：修移动端长任务 / 安装 / 后台恢复时的本机引擎重启
+（Android runtime、iOS Runner、`mux.dart`、诊断与回归测试）。34 个文件 +519/−295，**零冲突**（`git merge-tree` exit 0，自动合并）。
+合并后 `HostKind.pocket` 接线仍在（`connection_state.dart` 3 处等），Pocket 主机卡/`pocketAddHost` 不受影响。上游 `mux.dart` 新增
+`waitingToRetry`，`connection_state.dart` 的回到前台 kick 只在 retry-timer 等待时才调 `reconnect()`；Pocket 的 `_watchMux` 只订阅 `client.mux.states`，无影响。
+自检：l10n `--check` 115 parts / 12031 keys；guide_sync 40 files；`flutter analyze --no-pub` No issues（30.2s）；
+测试 `flutter test --no-pub test/remote test/phone/android_shell test/diagnostics/diagnostics_markdown_test.dart test/diagnostics/phone_diagnostics_test.dart test/engine/linux_section_test.dart test/runtime/android_background_turns_test.dart`
+→ `+651 ~19 -36`（36 = relay_credit 1 + bootstrap 15 + golden 20，与 2.3.4 完全同一组、无新增失败）；`packages/dsh_client` 的 `mux_generation_history_test.dart` 8/8 通过
+（跑前需在该包内 `flutter pub get` 并还原 `pubspec.lock`）。`py tooling/build_number.py` → 12280234；`build-gocket-235.bat` 285.7s，APK 246480870 字节，SHA-256 `3AF3D3348C123D4E3DC68576B2ACE19FE906FFC452F8FDA502CACC667CC21F33`。
+
+此前上游 `v2.3.3` 的 main（`9a2c6fe1f`，2026-12-25，31 个提交）已并入 **2.3.4**。
 本次冲突 32 处：5 处版本行（→ 2.3.4+1 / `> dsh-go 2.3.4`）、16 张 remote golden，以及 11 个文件：
 `PhoneAndroidShell.kt`、`AndroidShellController.kt`、`ShellLink.kt`、`ShellRootBackend.kt`、
 `android_shell_channel.dart`、`android_shell_page.dart`、`host_switcher.dart`、`remote_screen.dart`、
@@ -248,6 +260,13 @@ gh workflow run build-apk.yml -f runtime=build -f publish=release
   `session/modelCatalog` 迁到了 `models/catalog`（响应形状不变，`session/selectModel` 没搬），
   1.7.2 起客户端会自动回退兼容。复现命令、实测证据、验收与踩坑见
   `docs/maintenance/model-catalog-endpoint-migration.md`。
+
+- **Pocket 内网连不上（手机在同一个 Wi‑Fi 下也不行）**：先看 `~/.dsh/dsh-pocket/settings.json` 的 `lanIpOverride`。2026-12-25 实例：PC 网卡 IP 从
+  `192.168.5.66` 变成 `192.168.5.69`，插件里 2026-10-19 写死的 `lanIpOverride` 仍对外报 `.66`，`entry.json` 与手机保存的 `lanUrl`
+  都是死地址；同时手机没有 Tailscale 网卡（`100.x` 超时）、插件 `publicUrl` 为 null，三条路全挂。处置：删掉 `lanIpOverride` 恢复自动选 IP
+  （插件每次实时读 settings，无需重启；备份 `settings.json.bak-20261225`），再把手机 `flutter.remote_pocket_hosts` 里的 `lanUrl` 改到新 IP
+  （force-stop 后用 root 改 shared_prefs）。`curl http://<PC-IP>:3081/dsh-pocket/entry.json` 应返回 200；连上后 `Get-NetTCPConnection -LocalPort 3081`
+  能看到手机建立的 Established。别把 IP 写死，建议路由器 DHCP 保留。注意：手机里 `flutter.paired_computers` 的旧 LAN 地址也还是 `.66`（56067 没监听，未动）。
 
 ## 测试的已知噪声（不是回归）
 
